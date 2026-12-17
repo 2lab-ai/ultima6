@@ -14657,7 +14657,7 @@ test('launcher: import comes first without external game controls, automatic mod
         overflow: document.documentElement.scrollWidth>innerWidth, terms: localStorage.getItem('u6.voiceTerms'),
         lang: document.documentElement.lang };
     });
-    assert.equal(state.title, 'Ultima VI — The False Prophet');
+    assert.equal(state.title, 'Ultima VI for Amiga | Unofficial Browser Launcher');
     assert.equal(state.picker, true, 'original file picker is available before play');
     assert.equal(state.oldControls, 0, 'no duplicate external game control is displayed');
     assert.equal(state.fontChoices, 0, 'font selection is removed');
