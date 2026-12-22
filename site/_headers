@@ -1,17 +1,27 @@
-# Cloudflare Pages response headers for every path (one rule: Pages merges the headers of all
-# matching rules, so each header is set exactly once). Checked locally by tools/web/serve.mjs.
+# Cloudflare Pages response headers. The first rule is for every path. Pages merges the headers of
+# all matching rules (a header set twice is joined with a comma), so a later rule that changes one
+# detaches it first (`! Name`). Checked locally by tools/web/serve.mjs.
 #
-# CSP: everything from this origin, but for the visit count (ga4.js): its tag's script from
-# www.googletagmanager.com, its hits to google-analytics.com (www, or a region's subdomain).
-# 'wasm-unsafe-eval' lets the page compile its own wasm; inline style for the <style> block.
-# The game files never leave the browser: no code sends them anywhere.
+# CSP: everything from this origin only; 'wasm-unsafe-eval' lets the page compile its own
+# wasm; inline style for the <style> block; connect-src 'self' = no third-party requests (the
+# game files never leave the browser); frame-src 'self' for the visit count's frame, below.
 #
 # Cache-Control: no asset is content-hashed (app.js, store.js and the pkg/ glue + wasm must
 # change together), so nothing is immutable: every load revalidates (Pages' own default, made
 # explicit).
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://*.google-analytics.com; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=()
   Cache-Control: public, max-age=0, must-revalidate
+
+# The visit count's frame (analytics/index.html), the one page that runs Google's code: the tag's
+# script from www.googletagmanager.com, its hits to google-analytics.com (www, or a region's
+# subdomain), nothing else but its own script. `sandbox` without allow-same-origin gives it an
+# opaque origin however it is opened, so that code cannot reach this site's pages or storage. Only
+# this site may frame it.
+/analytics/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://www.googletagmanager.com; connect-src https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts
+  X-Robots-Tag: noindex

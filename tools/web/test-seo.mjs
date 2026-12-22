@@ -65,43 +65,90 @@ test('the static launcher identifies one unofficial application and its canonica
   assert.match(await page.locator('#notices').innerText(), /Google Analytics/);
 });
 
-test('the visit count: on the public host the page runs the tag and its hit within the policy, without an old link\'s key; on any other host nothing is asked or queued', async () => {
+const PAGE_POLICY = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const FRAME_POLICY = "default-src 'none'; script-src 'self' https://www.googletagmanager.com; connect-src https://*.google-analytics.com; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts";
+
+test('the policies: the page allows no other host; the frame that counts visits has its own, allows only the tag\'s hosts, and is not indexed', async () => {
+  for (const path of ['', 'index.html', 'app.js', 'no-such-page']) {
+    const { headers } = await fetch(server.url + path);
+    assert.equal(headers.get('content-security-policy'), PAGE_POLICY, `/${path}`);
+    assert.equal(headers.get('x-robots-tag'), null, `/${path}`);
+  }
+  const frame = await fetch(server.url + 'analytics/');
+  assert.equal(frame.status, 200);
+  assert.equal(frame.headers.get('content-security-policy'), FRAME_POLICY);
+  assert.equal(frame.headers.get('x-robots-tag'), 'noindex');
+  assert.equal(frame.headers.get('referrer-policy'), 'no-referrer', 'the other headers still apply');
+  assert.match(await frame.text(), /<meta name="robots" content="noindex">/);
+});
+
+test('the visit count: Google\'s code runs in a frame that cannot reach the page, the page runs none, and nothing of the address is sent; elsewhere nothing is loaded', async () => {
+  // A visit to `url` of the public site (this server's files under its headers), by a link on
+  // another site's page that gives its whole address away as the referrer.
+  const from = 'https://news.example/private-path?from=private-query';
   const visit = async (url) => {
-    const page = await browser.newPage();
+    const context = await browser.newContext();
+    const page = await context.newPage();
     const google = [];
-    await page.addInitScript(() => {
-      window.__csp = [];
-      document.addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} ${e.blockedURI}`));
-    });
-    // The public site is this server's files under its headers. In place of Google's tag: one hit
-    // to the host the real tag posts to, and one to a region's.
-    await page.route(/^https:/, async (route) => {
-      const asked = new URL(route.request().url());
+    const refused = [];
+    page.on('console', (message) => { if (/Content Security Policy/.test(message.text())) refused.push(message.text()); });
+    await context.route(/^https:/, async (route) => {
+      const request = route.request();
+      const asked = new URL(request.url());
+      if (asked.href === from) return route.fulfill({ contentType: 'text/html', body: `<meta name="referrer" content="unsafe-url"><a href="${url}">visit</a>` });
       if (asked.origin === new URL(home).origin) {
         const file = await fetch(new URL(asked.pathname, server.url));
         return route.fulfill({ status: file.status, headers: Object.fromEntries(file.headers), body: Buffer.from(await file.arrayBuffer()) });
       }
-      google.push(asked.origin);
+      google.push({ by: request.frame() === page.mainFrame() ? 'page' : 'frame', at: asked.origin, sent: request.url() + (request.postData() ?? '') });
       if (asked.href !== 'https://www.googletagmanager.com/gtag/js?id=G-R7C8CHD45C') return route.fulfill({ status: 204 });
-      return route.fulfill({ contentType: 'text/javascript', body: `window.__hits = Promise.all(['www', 'region1'].map((at) =>
-        fetch('https://' + at + '.google-analytics.com/g/collect', { method: 'POST', mode: 'no-cors' })));` });
+      // Stands in for Google's tag. Like the real one it reads document.cookie first and sends
+      // nothing if that throws; then all it was told goes to the host the real one posts to, and
+      // to a region's.
+      return route.fulfill({ contentType: 'text/javascript', body: `document.cookie;
+        for (const at of ['www', 'region1']) fetch('https://' + at + '.google-analytics.com/g/collect', { method: 'POST',
+          mode: 'no-cors', body: JSON.stringify(Array.from(dataLayer, (entry) => Array.from(entry))) });` });
     });
-    await page.goto(url, { waitUntil: 'domcontentloaded' });
-    const counted = await page.evaluate(() => Boolean(window.dataLayer));
-    if (counted) await page.waitForFunction(() => window.__hits);
-    const seen = await page.evaluate(async () => {
-      await window.__hits;
-      return { csp: window.__csp, config: Array.from(window.dataLayer?.[1] ?? []) };
+    await page.goto(from);
+    const counted = url.startsWith(home) && url !== home + 'analytics/';
+    const hits = counted ? Promise.all(['www', 'region1'].map(at => page.waitForRequest(`https://${at}.google-analytics.com/g/collect`))) : null;
+    await page.click('a');
+    await page.waitForURL(asked => asked.origin === new URL(url).origin);
+    await hits;
+    const ran = await page.evaluate(() => ['gtag', 'dataLayer', 'google_tag_manager'].filter(name => name in window));
+    const frame = page.frames()[1];
+    const reach = await frame?.evaluate(async () => {
+      const attempt = async (what) => { try { await what(); return 'reached'; } catch (err) { return err.name; } };
+      return { origin: self.origin, page: await attempt(() => parent.document), storage: await attempt(() => localStorage),
+        files: await attempt(() => new Promise((done, fail) => { const open = indexedDB.open('u6'); open.onsuccess = done; open.onerror = () => fail(open.error); })) };
     });
-    await page.close();
-    return { ...seen, google: google.sort() };
+    const sandbox = await page.evaluate(() => document.querySelector('iframe')?.getAttribute('sandbox'));
+    const own = await page.evaluate(() => self.origin);
+    await context.close();
+    return { ran, google, refused, reach, sandbox, own };
   };
-  assert.deepEqual(await visit(`${home}?k=old&from=x`), {
-    csp: [],
-    config: ['config', 'G-R7C8CHD45C', { page_location: `${home}?from=x` }],
-    google: ['https://region1.google-analytics.com', 'https://www.google-analytics.com', 'https://www.googletagmanager.com'],
-  });
-  assert.deepEqual(await visit(server.url), { csp: [], config: [], google: [] });
+
+  const seen = await visit(`${home}?k=old&save=private.sav#x`);
+  assert.deepEqual(seen.ran, [], 'the page has none of the tag\'s names');
+  assert.deepEqual(seen.google.map(({ by, at }) => `${by} ${at}`).sort(), ['frame https://region1.google-analytics.com',
+    'frame https://www.google-analytics.com', 'frame https://www.googletagmanager.com'], 'only the frame asks Google');
+  assert.deepEqual(seen.refused, [], 'both policies let the count through');
+  assert.equal(seen.sandbox, 'allow-scripts');
+  assert.deepEqual(seen.reach, { origin: 'null', page: 'SecurityError', storage: 'SecurityError', files: 'SecurityError' });
+  for (const { sent } of seen.google) assert.doesNotMatch(sent, /old|private|save|k=|#x/, 'nothing of either address');
+  const told = JSON.parse(seen.google.find(({ at }) => at === 'https://www.google-analytics.com').sent.replace(/^.*?\/g\/collect/, ''));
+  assert.deepEqual(told.filter(([command]) => command !== 'js'), [
+    ['consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'denied' }],
+    ['config', 'G-R7C8CHD45C', { page_location: home, page_title: 'Ultima VI for Amiga | Unofficial Browser Launcher',
+      page_referrer: 'https://news.example', allow_google_signals: false, allow_ad_personalization_signals: false }],
+  ]);
+
+  // Another host loads no frame. The frame's own page, opened by itself, asks Google nothing and
+  // still has no origin.
+  const { own, ...elsewhere } = await visit(server.url);
+  assert.deepEqual(elsewhere, { ran: [], google: [], refused: [], reach: undefined, sandbox: undefined });
+  const alone = await visit(home + 'analytics/');
+  assert.deepEqual([alone.google, alone.ran, alone.own], [[], [], 'null']);
 });
 
 test('an unknown path, at any depth, answers 404 with a page of its own that is not indexed', async () => {

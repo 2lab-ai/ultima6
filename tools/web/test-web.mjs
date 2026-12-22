@@ -385,13 +385,13 @@ test('local model mount: loopback only, model route isolated, encoded traversal 
   } finally {if(server)await server.close();await rm(dir,{recursive:true,force:true});}
 });
 
-test('headers and CSP: the page runs under its policy, a request to a host outside it is blocked', async (env) => {
+test('headers and CSP: the page runs under its policy, third-party requests are blocked', async (env) => {
   const { page } = await h.openPage(env, { gated: false });
   const doc = await h.load(page, env);
   for (const response of [doc, await page.request.get(`${env.server.url}pkg/u6_web_bg.wasm`)]) {
     const hd = response.headers();
-    assert.match(hd['content-security-policy'], /connect-src 'self' https:\/\/\*\.google-analytics\.com;/);
-    assert.match(hd['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval' https:\/\/www\.googletagmanager\.com;/);
+    assert.match(hd['content-security-policy'], /connect-src 'self';/);
+    assert.match(hd['content-security-policy'], /script-src 'self' 'wasm-unsafe-eval';/);
     assert.equal(hd['x-content-type-options'], 'nosniff');
     assert.equal(hd['referrer-policy'], 'no-referrer');
     assert.equal(hd['permissions-policy'], 'camera=(), microphone=(), geolocation=()');
@@ -6061,7 +6061,7 @@ test('hosting: every file under site/models is at most 24 MiB, each part and eac
   const notice = await readFile(join(MODEL_DIR(), 'NOTICE'), 'utf8');
   assert.ok(notice.includes(RESTRICTIONS) && /Served in parts/.test(notice), 'the notice passes the restrictions on and explains the parts');
   const headers = await readFile(join(h.SITE, '_headers'), 'utf8');
-  assert.equal(createHash('sha256').update(headers).digest('hex'), '1bd445e871f0030da50b11939e452402fae3f76ca18e728de42d48902e8d4556', '_headers unchanged');
+  assert.equal(createHash('sha256').update(headers).digest('hex'), '73d6dad7659c35ac0059d1cbe681a640b73727fbe9000f1900be93e7c59a822b', '_headers unchanged');
   console.log(`  receipt: ${files} hosted parts checked`);
 }, { needs: h.haveModels });
 
