@@ -35,6 +35,7 @@ button, a, .file-choice { transition: background-color 150ms ease, border-color 
 h1 { margin: 0; font-size: clamp(72px, 8vw, 112px); font-weight: 500; line-height: 1; letter-spacing: -.065em; }
 .launcher-lead { margin: 32px 0 8px; font-size: clamp(20px, 2.2vw, 27px); line-height: 1.45; letter-spacing: -.025em; text-wrap: balance; }
 .launcher-description { max-width: 35em; margin: 0; color: var(--muted); }
+.launcher-needs { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
 .launcher-action { border-left: 1px solid var(--rule); padding-left: 48px; min-width: 0; }
 #drop { border: 1px solid transparent; margin: -20px; padding: 20px; overflow-wrap: anywhere; }
 #drop.over { border-color: var(--ink); background: var(--surface); }

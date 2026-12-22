@@ -2,9 +2,11 @@
 
 Play: **https://ultima6.2lab.ai** — bring your own copy of the game. The page asks for the
 user-owned `ultima-vi.zip` (Amiga flux dump), the three ADFs, or the extracted files; they are
-decoded in your browser, kept in its IndexedDB for the next visit, and never uploaded
-(`connect-src 'self'`, no third-party requests). Original disks and executables are not hosted;
-optional derivative packs are described below and in `.prd/01-spec.md`.
+decoded in your browser, kept in its IndexedDB for the next visit, and never uploaded. The
+page's only third-party requests count visits with Google Analytics (`site/ga4.js`, on
+https://ultima6.2lab.ai alone; the policy in `site/_headers` allows its hosts and no others).
+Original disks and executables are not hosted; optional derivative packs are described below
+and in `.prd/01-spec.md`.
 
 Ultima VI is © Origin Systems / Electronic Arts. This project is not affiliated with or endorsed
 by EA. See `.prd/01-spec.md` "Rights boundary" for what this repository does and does not contain.

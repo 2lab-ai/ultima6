@@ -1,6 +1,7 @@
 // Static server for site/ that applies site/_headers the way Cloudflare Pages does (every rule
 // whose path pattern matches adds its headers; `*` matches anything, `:name` one segment), so
-// the page can be checked under its real CSP before a deploy. Local only; no game data. With
+// the page can be checked under its real CSP before a deploy, and answers an unknown path with
+// the root's 404.html as Pages does. Local only; no game data. With
 // `packs` (a module caller's) it answers /packs/* itself, in place of the packs the deploy puts
 // there.
 //
@@ -23,6 +24,7 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.ico': 'image/x-icon',
   '.txt': 'text/plain; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
   '.woff2': 'font/woff2',
 };
 
@@ -112,7 +114,12 @@ export async function serve({ root = 'site', port = 0, headersFile, packs, model
       res.end(body);
     } catch (err) {
       res.statusCode = err.code === 'ENOENT' || err.code === 'ENOTDIR' ? 404 : 500;
-      res.end(res.statusCode === 404 ? 'not found' : 'internal server error');
+      const page = res.statusCode === 404 ? await readFile(join(base, '404.html')).catch(() => null) : null;
+      if (page) {
+        for (const [name, value] of headersFor(rules, new URL(req.url, 'http://local').pathname)) res.setHeader(name, value);
+        res.setHeader('Content-Type', TYPES['.html']);
+      }
+      res.end(page ?? (res.statusCode === 404 ? 'not found' : 'internal server error'));
     }
   });
   await new Promise((done) => server.listen(port, '127.0.0.1', done));
