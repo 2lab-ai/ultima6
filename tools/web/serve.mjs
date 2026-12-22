@@ -28,7 +28,7 @@ const TYPES = {
   '.woff2': 'font/woff2',
 };
 
-/// Parses a Pages `_headers` file into [{ pattern: RegExp, headers: [[name, value]] }].
+/// Parses a Pages `_headers` file into [{ pattern: RegExp, detach: [name], headers: [[name, value]] }].
 export function parseHeaders(text) {
   const rules = [];
   let rule = null;
@@ -40,11 +40,15 @@ export function parseHeaders(text) {
         .replace(/[.+?^${}()|[\]\\]/g, '\\$&')
         .replace(/\*/g, '.*')
         .replace(/:[A-Za-z]\w*/g, '[^/]+');
-      rule = { path, pattern: new RegExp(`^${re}$`), headers: [] };
+      rule = { path, pattern: new RegExp(`^${re}$`), detach: [], headers: [] };
       rules.push(rule);
       continue;
     }
     if (!rule) throw new Error(`_headers: header line before any path: ${raw.trim()}`);
+    if (raw.trim().startsWith('! ')) {
+      rule.detach.push(raw.trim().slice(2).toLowerCase());
+      continue;
+    }
     const at = raw.indexOf(':');
     if (at < 0) throw new Error(`_headers: not a header line: ${raw.trim()}`);
     rule.headers.push([raw.slice(0, at).trim(), raw.slice(at + 1).trim()]);
@@ -52,11 +56,13 @@ export function parseHeaders(text) {
   return rules;
 }
 
-/// The headers `rules` give `path` (repeated names joined with ", ", as Pages does).
+/// The headers `rules` give `path`, as Pages does: rule by rule in the file's order, each first
+/// detaching what it names, then adding its own (repeated names joined with ", ").
 export function headersFor(rules, path) {
   const out = new Map();
   for (const rule of rules) {
     if (!rule.pattern.test(path)) continue;
+    for (const name of rule.detach) out.delete(name);
     for (const [name, value] of rule.headers) {
       const key = name.toLowerCase();
       const prev = out.get(key);
